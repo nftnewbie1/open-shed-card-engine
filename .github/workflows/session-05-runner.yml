@@ -1,0 +1,55 @@
+name: Session 5 MCP runner evidence
+
+on:
+  push:
+    branches: [practice/session-05-runner]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash
+        working-directory: course-practice/session-05
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.14.0'
+      - name: Environment and locked installation
+        run: |
+          uname -sm
+          node --version
+          test "$(node --version)" = v22.14.0
+          test ! -e node_modules
+          env -i PATH="$PATH" TMPDIR=/tmp npm ci --ignore-scripts --no-audit --no-fund --userconfig="$PWD/config/public-user.npmrc" --globalconfig="$PWD/config/public-global.npmrc" --cache="$PWD/.npm-cache" --registry=https://registry.npmjs.org/
+      - name: Original setup, core suite and demo
+        run: |
+          node scripts/check-setup.mjs
+          node --test test/lab.test.mjs
+          node demo.mjs
+      - name: Preserve the expected starter failure and check the repair
+        run: |
+          status=0
+          node --test practice/permission.test.mjs | tee "$RUNNER_TEMP/session-05-permission-before.txt" || status=$?
+          test "$status" -eq 1
+          grep -Fx '# pass 2' "$RUNNER_TEMP/session-05-permission-before.txt"
+          grep -Fx '# fail 1' "$RUNNER_TEMP/session-05-permission-before.txt"
+          node --input-type=module <<'JS'
+          import { readFileSync, writeFileSync } from 'node:fs';
+          const file = 'practice/permission.mjs';
+          const original = readFileSync(file, 'utf8');
+          const starter = "return name !== 'execute_move';";
+          if (original.split(starter).length !== 2) throw new Error('Unexpected starter helper');
+          writeFileSync(file, original.replace(starter, "return name === 'lookup_rule';"));
+          JS
+          git diff --check
+          git diff -- practice/permission.mjs
+          node --test practice/permission.test.mjs
+          node --test test/lab.test.mjs
